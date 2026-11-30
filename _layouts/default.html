@@ -21,8 +21,8 @@
     }
     a, a:visited { color: var(--accent); }
     a:hover { color: #4c317d; }
-    .glass { background: rgba(255,255,255,.90); border: 1px solid rgba(255,255,255,.65);
-      border-radius: 20px; box-shadow: 0 8px 30px rgba(25,18,50,.13); backdrop-filter: blur(10px); }
+    .glass { background: rgba(255,255,255,.62); border: 1px solid rgba(255,255,255,.65);
+      border-radius: 20px; box-shadow: 0 8px 30px rgba(25,18,50,.13); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
     .topbar { width: min(1080px, 92%); margin: 20px auto 0; padding: 14px 22px;
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .brand { font-weight: 750; font-size: 1.1rem; text-decoration: none; }
@@ -46,6 +46,12 @@
     .widget audio { width: 100%; display: block; }
     .hint { font-size: .78rem !important; color: #665d75; margin: 9px 0 0 !important; }
     .foot { text-align: center; color: white; text-shadow: 0 1px 5px #302442; padding: 10px 15px 30px; font-size: .85rem; }
+    .music-player label { display: block; margin-bottom: .5rem; font-size: .85rem; }
+    .music-player select, .music-player input { max-width: 100%; }
+    .music-player audio { margin: .6rem 0; }
+    .music-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
+    .music-player output { display: block; min-height: 1.5em; color: #39255e; font-weight: 700; overflow-wrap: anywhere; }
+    .music-player [data-title] { display: block; overflow-wrap: anywhere; }
     @media (max-width: 760px) {
       .shell { grid-template-columns: minmax(0, 1fr); }
       .hero { padding: 42px 12px 28px; }
@@ -79,11 +85,20 @@
         <p id="quote" aria-live="polite">把今天的思绪留给明天的自己。</p>
         <button id="new-quote" type="button">换一句</button>
       </section>
-      <section class="glass widget">
-        <h2>♫ 音乐角</h2>
-        <p>我的背景音乐</p>
-        <audio id="music" controls loop preload="none" src="{{ '/assets/bgm.mp3' | relative_url }}">你的浏览器不支持音频播放。</audio>
-        <p class="hint" id="music-hint">点击播放，阅读时听一会儿音乐。</p>
+      <section class="glass widget music-player" aria-labelledby="blog-music-heading"
+          data-root="{{ '/assets/' | relative_url | escape }}">
+        <h2 id="blog-music-heading">♫ 音乐角</h2>
+        <label>歌单 <select data-playlist></select></label>
+        <label>歌曲 <select data-track></select></label>
+        <strong data-title></strong>
+        <audio controls preload="none" aria-label="音乐播放控制">你的浏览器不支持音频播放。</audio>
+        <div class="music-actions">
+          <button type="button" data-step="-1">上一首</button>
+          <button type="button" data-step="1">下一首</button>
+        </div>
+        <label>导入本地歌词 <input type="file" accept=".lrc,.txt" data-lrc></label>
+        <output data-line aria-live="off">♪</output>
+        <p class="hint" data-status role="status"></p>
       </section>
     </aside>
   </div>
@@ -105,9 +120,141 @@
     }
     document.getElementById('new-quote').addEventListener('click', changeQuote);
     changeQuote();
-    document.getElementById('music').addEventListener('error', () => {
-      document.getElementById('music-hint').textContent = '音乐暂不可用，请确认 assets/bgm.mp3 已上传。';
-    });
+  </script>
+  <script>
+
+    (() => {
+      const player = document.querySelector('.music-player');
+      const find = (selector) => player.querySelector(selector);
+      const audio = find('audio');
+      const playlistSelect = find('[data-playlist]');
+      const trackSelect = find('[data-track]');
+      const fileInput = find('[data-lrc]');
+      const line = find('[data-line]');
+      const status = find('[data-status]');
+      const asset = (path) => player.dataset.root + path;
+
+      // 路径从 assets/ 开始。title 填网页上要显示的歌名。
+      const playlists = [
+        { name: '默认歌单', tracks: [
+          { title: '我的背景音乐', audio: 'bgm.mp3', lrc: 'bgm.lrc' }
+        ] },
+        // 上传文件后，取消下面这组歌单的注释即可启用第二个歌单。
+        // { name: '我的歌单', tracks: [
+        //   { title: '第一首歌', audio: 'music/song01.mp3', lrc: 'music/song01.lrc' },
+        //   { title: '第二首歌', audio: 'music/song02.mp3', lrc: 'music/song02.lrc' }
+        // ] },
+      ];
+
+      const imported = new Map();
+      let current;
+      let lyrics = [];
+      let revision = 0;
+
+      function parseLrc(text) {
+        const offset = Number(text.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im)?.[1] ?? 0);
+        const entries = [];
+        for (const row of text.split(/\r?\n/)) {
+          const stamps = [...row.matchAll(/\[(\d+):([0-5]?\d)(?:[.:](\d{1,3}))?\]/g)];
+          if (!stamps.length) continue;
+          const last = stamps[stamps.length - 1];
+          const words = row.slice(last.index + last[0].length).trim();
+          for (const [, minutes, seconds, fraction = '0'] of stamps) {
+            const time = Number(minutes) * 60 + Number(seconds) + Number('0.' + fraction);
+            entries.push({ time: time + offset / 1000, words });
+          }
+        }
+        return entries.sort((a, b) => a.time - b.time);
+      }
+
+      function syncLyrics() {
+        let low = 0;
+        let high = lyrics.length;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (lyrics[middle].time <= audio.currentTime) low = middle + 1;
+          else high = middle;
+        }
+        const words = lyrics[low - 1]?.words || '♪';
+        if (line.textContent !== words) line.textContent = words;
+      }
+
+      async function loadTrack(autoplay = false) {
+        const token = ++revision;
+        current = playlists[playlistSelect.selectedIndex].tracks[trackSelect.selectedIndex];
+        fileInput.value = '';
+        find('[data-title]').textContent = current.title;
+        lyrics = imported.get(current) || [];
+        line.textContent = '♪';
+        status.textContent = '';
+        audio.loop = trackSelect.options.length === 1;
+        audio.src = asset(current.audio);
+        syncLyrics();
+        if (autoplay) audio.play().catch(() => {});
+        if (imported.has(current) || !current.lrc) return;
+        try {
+          const response = await fetch(asset(current.lrc));
+          if (!response.ok) throw new Error('LRC unavailable');
+          const parsed = parseLrc(await response.text());
+          if (token !== revision) return;
+          lyrics = parsed;
+          syncLyrics();
+          if (!lyrics.length) status.textContent = '歌词文件里没有可用的时间标签。';
+        } catch {
+          if (token === revision && !audio.error) status.textContent = '可以导入本地 LRC 歌词。';
+        }
+      }
+
+      function setPlaylist(autoplay = false) {
+        const tracks = playlists[playlistSelect.selectedIndex].tracks;
+        trackSelect.replaceChildren(...tracks.map(({ title }) => new Option(title)));
+        loadTrack(autoplay);
+      }
+
+      function step(direction, autoplay) {
+        const count = trackSelect.options.length;
+        trackSelect.selectedIndex = (trackSelect.selectedIndex + direction + count) % count;
+        loadTrack(autoplay);
+      }
+
+      playlistSelect.replaceChildren(...playlists.map(({ name }) => new Option(name)));
+      playlistSelect.addEventListener('change', () => setPlaylist(!audio.paused));
+      trackSelect.addEventListener('change', () => loadTrack(!audio.paused));
+      player.querySelectorAll('[data-step]').forEach((button) => {
+        button.addEventListener('click', () => step(Number(button.dataset.step), !audio.paused));
+      });
+      audio.addEventListener('error', () => {
+        status.textContent = '音乐暂不可用，请确认已上传 assets/' + current.audio + '。';
+      });
+      audio.addEventListener('timeupdate', syncLyrics);
+      audio.addEventListener('seeked', syncLyrics);
+      audio.addEventListener('ended', () => {
+        if (trackSelect.selectedIndex + 1 < trackSelect.options.length) step(1, true);
+      });
+
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        const track = current;
+        const token = revision;
+        try {
+          const parsed = parseLrc(await file.text());
+          if (token !== revision || fileInput.files[0] !== file) return;
+          if (!parsed.length) {
+            status.textContent = '这个文件里没有可用的 LRC 时间标签。';
+            return;
+          }
+          ++revision;
+          imported.set(track, parsed);
+          lyrics = parsed;
+          status.textContent = '已导入本地歌词。';
+          syncLyrics();
+        } catch {
+          if (token === revision) status.textContent = '无法读取这个歌词文件。';
+        }
+      });
+      setPlaylist();
+    })();
   </script>
 </body>
 </html>
