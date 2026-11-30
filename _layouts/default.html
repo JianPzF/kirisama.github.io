@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="{{ page.lang | default: site.lang | default: 'zh-CN' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% seo %}
+  <link rel="stylesheet" href="{{ '/assets/main.css' | relative_url }}">
+  <style>
+    :root { --accent: #7456a1; --ink: #29243c; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--ink);
+      font-family: system-ui, 'Microsoft YaHei', sans-serif;
+      background: #dcd5eb;
+    }
+    body::before {
+      content: ''; position: fixed; inset: 0; z-index: -1;
+      background: linear-gradient(125deg, rgba(26,19,48,.45), rgba(85,62,110,.20)),
+        url("{{ '/assets/background.jpg' | relative_url }}") center / cover no-repeat,
+        linear-gradient(135deg, #9b8ebc, #e1d8ef);
+    }
+    a, a:visited { color: var(--accent); }
+    a:hover { color: #4c317d; }
+    .glass { background: rgba(255,255,255,.90); border: 1px solid rgba(255,255,255,.65);
+      border-radius: 20px; box-shadow: 0 8px 30px rgba(25,18,50,.13); backdrop-filter: blur(10px); }
+    .topbar { width: min(1080px, 92%); margin: 20px auto 0; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand { font-weight: 750; font-size: 1.1rem; text-decoration: none; }
+    .nav a { margin-left: 12px; font-size: .9rem; }
+    .hero { text-align: center; color: white; padding: 64px 16px 42px; text-shadow: 0 2px 12px #312541; }
+    .hero h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 750; margin: 0 0 12px; letter-spacing: .07em; }
+    .hero p { margin: 0; font-size: 1rem; }
+    .shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+      gap: 20px; width: min(1080px, 92%); margin: 0 auto 35px; align-items: start; }
+    .content-card { padding: clamp(20px, 4vw, 36px); min-width: 0; overflow-wrap: anywhere; }
+    .content-card img { max-width: 100%; height: auto; border-radius: 10px; }
+    .content-card pre { overflow: auto; }
+    .post-list > li { padding: 14px 0; border-bottom: 1px solid #e5dff0; margin-bottom: 10px; }
+    .post-meta { color: #615b70; }
+    .sidebar { display: grid; gap: 16px; min-width: 0; }
+    .widget { padding: 20px; }
+    .widget h2 { font-size: 1rem; font-weight: 700; margin: 0 0 12px; }
+    .widget p { font-size: .92rem; line-height: 1.75; margin: 0 0 10px; }
+    .widget button { border: 1px solid #c9bcdf; border-radius: 9px; background: #f1ebfa;
+      color: #4d3677; padding: 7px 12px; cursor: pointer; font: inherit; font-size: .85rem; }
+    .widget audio { width: 100%; display: block; }
+    .hint { font-size: .78rem !important; color: #665d75; margin: 9px 0 0 !important; }
+    .foot { text-align: center; color: white; text-shadow: 0 1px 5px #302442; padding: 10px 15px 30px; font-size: .85rem; }
+    @media (max-width: 760px) {
+      .shell { grid-template-columns: minmax(0, 1fr); }
+      .hero { padding: 42px 12px 28px; }
+      .topbar { padding: 12px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar glass">
+    <a class="brand" href="{{ '/' | relative_url }}">{{ site.title | escape }}</a>
+    <nav class="nav" aria-label="站点导航">
+      <a href="{{ '/' | relative_url }}">首页</a>
+      {% for item in site.pages %}
+        {% if item.title and item.url != '/' and item.layout == 'page' %}
+          <a href="{{ item.url | relative_url }}">{{ item.title | escape }}</a>
+        {% endif %}
+      {% endfor %}
+    </nav>
+  </header>
+  <section class="hero" aria-label="站点简介">
+    <h1>{{ site.title | escape }}</h1>
+    <p>{{ site.description | escape }}</p>
+  </section>
+  <div class="shell">
+    <main class="glass content-card" aria-label="文章内容">
+      {{ content }}
+    </main>
+    <aside class="sidebar" aria-label="博客小组件">
+      <section class="glass widget">
+        <h2>✦ 今日语录</h2>
+        <p id="quote" aria-live="polite">把今天的思绪留给明天的自己。</p>
+        <button id="new-quote" type="button">换一句</button>
+      </section>
+      <section class="glass widget">
+        <h2>♫ 音乐角</h2>
+        <p>我的背景音乐</p>
+        <audio id="music" controls loop preload="none" src="{{ '/assets/bgm.mp3' | relative_url }}">你的浏览器不支持音频播放。</audio>
+        <p class="hint" id="music-hint">点击播放，阅读时听一会儿音乐。</p>
+      </section>
+    </aside>
+  </div>
+  <footer class="foot">{{ site.title | escape }} · {{ site.time | date: '%Y' }}</footer>
+  <script>
+    const quotes = [
+      '把今天的思绪留给明天的自己。',
+      '远方不只是地理上的距离，也是思想的边界。',
+      '日子缓慢向前，笔尖仍有自己的节奏。',
+      '在平凡的一天里，收藏一点不平凡的好奇。',
+      '世界尚有许多未读的篇章。',
+      '不必急于抵达，沿途也值得记录。'
+    ];
+    let last = -1;
+    function changeQuote() {
+      const choices = quotes.map((_, i) => i).filter(i => i !== last);
+      last = choices[Math.floor(Math.random() * choices.length)];
+      document.getElementById('quote').textContent = quotes[last];
+    }
+    document.getElementById('new-quote').addEventListener('click', changeQuote);
+    changeQuote();
+    document.getElementById('music').addEventListener('error', () => {
+      document.getElementById('music-hint').textContent = '音乐暂不可用，请确认 assets/bgm.mp3 已上传。';
+    });
+  </script>
+</body>
+</html>
