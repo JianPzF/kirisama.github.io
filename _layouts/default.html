@@ -32,8 +32,8 @@
     .hero p { margin: 0; font-size: 1rem; }
     .shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
       gap: 20px; width: min(1080px, 92%); margin: 0 auto 35px; align-items: start; }
-    .content-card { padding: clamp(20px, 4vw, 36px); min-width: 0; overflow-wrap: anywhere; }
-    .content-card img { max-width: 100%; height: auto; border-radius: 10px; }
+    .-card { padding: clamp(20px, 4vw, 36px); min-width: 0; overflow-wrap: anywhere; }
+    .-card img { max-width: 100%; height: auto; border-radius: 10px; }
     .content-card pre { overflow: auto; }
     .post-list > li { padding: 14px 0; border-bottom: 1px solid #e5dff0; margin-bottom: 10px; }
     .post-meta { color: #615b70; }
@@ -79,6 +79,14 @@
   <div class="shell">
     <main class="glass content-card" aria-label="文章内容">
       {{ content }}
+      {% if page.collection == 'posts' %}
+  <p>
+    <a class="edit-post"
+       href="https://github.com/JianPzF/kirisama.github.io/edit/main/{{ page.path | uri_escape }}">
+      ✎ 修改文章
+    </a>
+  </p>
+{% endif %}
     </main>
     <aside class="sidebar" aria-label="博客小组件">
       <section class="glass widget" aria-labelledby="blog-clock-heading">
