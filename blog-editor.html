@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>写文章 · 箭屏之风的札记</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(140deg, #e0d5ef, #f6eef4 52%, #d7e1ee);
+      color: #28203a;
+      font: 16px/1.65 system-ui, sans-serif;
+    }
+    main { max-width: 800px; margin: auto; padding: 24px 14px; }
+    h1 { margin: 0 0 16px; }
+    .card {
+      padding: 18px;
+      border: 1px solid white;
+      border-radius: 20px;
+      background: #ffffffbd;
+      box-shadow: 0 12px 36px #36294b15;
+    }
+    .field { display: grid; gap: 4px; margin-bottom: 10px; }
+    .field input, .paper {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #d6cbe2;
+      border-radius: 9px;
+      background: #fff9;
+      color: inherit;
+    }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+    button, input, select { font: inherit; }
+    button, select {
+      padding: 6px 10px;
+      border: 1px solid #cbbddd;
+      border-radius: 9px;
+      background: #f5effa;
+      color: inherit;
+    }
+    button { cursor: pointer; }
+    .paper { min-height: 240px; padding: 14px; overflow-wrap: anywhere; }
+    .paper:focus { outline: 2px solid #8771a5; }
+    .paper:empty::before {
+      content: attr(data-placeholder);
+      color: #776d84;
+      pointer-events: none;
+    }
+    .paper img { display: block; max-width: 100%; height: auto; margin: 12px auto; }
+    .paper p, .paper div { margin: .6em 0; }
+    output { display: block; font-size: .9rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>写文章</h1>
+  <section class="card" aria-label="文章编辑器">
+    <label class="field">
+      标题
+      <input id="title" type="text" placeholder="例如：初见">
+    </label>
+    <label class="field">
+      标签
+      <input id="tags" type="text" placeholder="例如：人工智能，个人随笔">
+    </label>
+
+    <div id="toolbar" class="bar" aria-label="排版工具">
+      <button type="button" data-command="bold">加粗</button>
+      <button type="button" data-command="italic">斜体</button>
+      <button type="button" data-command="underline">下划线</button>
+      <button type="button" id="heading">小标题</button>
+      <button type="button" id="indent">首行缩进</button>
+      <label>字号
+        <select id="size">
+          <option value="14">14 px</option>
+          <option value="16" selected>16 px</option>
+          <option value="18">18 px</option>
+          <option value="20">20 px</option>
+          <option value="24">24 px</option>
+          <option value="28">28 px</option>
+          <option value="32">32 px</option>
+        </select>
+      </label>
+      <button type="button" id="applySize">应用字号</button>
+      <label>字色 <input id="color" type="color" value="#663399"></label>
+      <button type="button" id="applyColor">应用字色</button>
+      <button type="button" id="picture">插入图片</button>
+      <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
+      <button type="button" data-command="undo">撤销</button>
+    </div>
+
+    <div id="editor" class="paper" contenteditable="true" role="textbox"
+         aria-label="正文" aria-multiline="true" data-placeholder="从这里开始写正文"></div>
+
+    <section id="preview" hidden>
+      <h2 id="previewTitle"></h2>
+      <p id="previewTags"></p>
+      <div id="previewBody" class="paper"></div>
+    </section>
+
+    <div class="bar">
+      <button type="button" id="save">保存草稿</button>
+      <button type="button" id="toggle" aria-pressed="false">预览</button>
+      <button type="button" id="download">导出 Jekyll 文章</button>
+    </div>
+    <output id="status" role="status"></output>
+  </section>
+</main>
+
+<script>
+  const byId = id => document.getElementById(id);
+  const editor = byId('editor');
+  const title = byId('title');
+  const tags = byId('tags');
+  const toolbar = byId('toolbar');
+  const status = byId('status');
+  const draftKey = 'kirisama-blog-draft-v1';
+  let savedRange = null;
+
+  function rememberSelection() {
+    const selection = getSelection();
+    if (selection.rangeCount &&
+        editor.contains(selection.anchorNode) &&
+        editor.contains(selection.focusNode)) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection(range = savedRange) {
+    editor.focus();
+    if (!range || !editor.contains(range.commonAncestorContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return range;
+  }
+
+  function command(name, value, range) {
+    restoreSelection(range);
+    document.execCommand(name, false, value);
+    rememberSelection();
+  }
+
+  function hasSelection() {
+    return savedRange && !savedRange.collapsed &&
+      editor.contains(savedRange.commonAncestorContainer);
+  }
+
+  function readTags() {
+    return [...new Set(tags.value.split(/[,，、]/).map(tag => tag.trim()).filter(Boolean))];
+  }
+
+  document.addEventListener('selectionchange', rememberSelection);
+  toolbar.addEventListener('pointerdown', event => {
+    rememberSelection();
+    if (event.target.closest('button')) event.preventDefault();
+  });
+
+  toolbar.querySelectorAll('[data-command]').forEach(button => {
+    button.onclick = () => command(button.dataset.command);
+  });
+  byId('heading').onclick = () => command('formatBlock', 'h2');
+
+  byId('indent').onclick = () => {
+    restoreSelection();
+
+    function currentBlock() {
+      const anchor = getSelection().anchorNode;
+      const element = anchor?.nodeType === 1 ? anchor : anchor?.parentElement;
+      return element?.closest('p, div, blockquote, h2');
+    }
+
+    let block = currentBlock();
+    if (!block || block === editor) {
+      command('formatBlock', 'p');
+      block = currentBlock();
+    }
+    if (block && block !== editor && editor.contains(block)) {
+      block.style.textIndent = block.style.textIndent === '2em' ? '' : '2em';
+    }
+  };
+
+  byId('applyColor').onclick = () => {
+    if (!hasSelection()) {
+      status.textContent = '先选中要改色的文字。';
+      return;
+    }
+    command('foreColor', byId('color').value);
+    status.textContent = '';
+  };
+
+  byId('applySize').onclick = () => {
+    if (!hasSelection()) {
+      status.textContent = '先选中要调整字号的文字。';
+      return;
+    }
+
+    const range = restoreSelection(savedRange.cloneRange());
+    const blocks = editor.querySelectorAll('p, div, h2, blockquote');
+    const crossesBlock = [...blocks].some(block => range.intersectsNode(block) &&
+      !(block.contains(range.startContainer) && block.contains(range.endContainer)));
+
+    if (crossesBlock) {
+      status.textContent = '请在同一段内选中文字，再调整字号。';
+      return;
+    }
+
+    const span = document.createElement('span');
+    span.append(range.cloneContents());
+    for (const nested of span.querySelectorAll('[style]')) {
+      nested.style.removeProperty('font-size');
+    }
+    for (const font of span.querySelectorAll('font[size]')) {
+      font.removeAttribute('size');
+    }
+    span.style.fontSize = byId('size').value + 'px';
+    command('insertHTML', span.outerHTML, range);
+    status.textContent = '';
+  };
+
+  let imageRange = null;
+  byId('picture').onclick = () => {
+    imageRange = savedRange?.cloneRange() || null;
+    imageRange?.collapse(false);
+    byId('file').click();
+  };
+
+  byId('file').onchange = event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'].includes(file.type)) {
+      status.textContent = '请选择 JPG、PNG、WebP、GIF 或 AVIF 图片。';
+      return;
+    }
+
+    const position = imageRange;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = document.createElement('img');
+      image.src = reader.result;
+      image.alt = file.name;
+      image.style.cssText = 'display:block;max-width:100%;height:auto;margin:12px auto';
+      command('insertHTML', image.outerHTML, position);
+      status.textContent = '图片已插入。';
+    };
+    reader.onerror = () => {
+      status.textContent = '图片读取失败。';
+    };
+    reader.readAsDataURL(file);
+  };
+
+  editor.addEventListener('paste', event => {
+    event.preventDefault();
+    rememberSelection();
+    command('insertText', event.clipboardData.getData('text/plain'));
+  });
+  editor.addEventListener('drop', event => event.preventDefault());
+
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (draft) {
+      title.value = draft.title ?? '';
+      tags.value = draft.tags ?? '';
+      editor.innerHTML = draft.body ?? '';
+    }
+  } catch {
+    status.textContent = '读取草稿失败。';
+  }
+
+  byId('save').onclick = () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        title: title.value,
+        tags: tags.value,
+        body: editor.innerHTML
+      }));
+      status.textContent = '草稿已保存在当前浏览器。';
+    } catch {
+      status.textContent = '草稿保存失败。图片较多时，可以先导出文章。';
+    }
+  };
+
+  byId('toggle').onclick = event => {
+    const preview = byId('preview');
+    const showing = preview.hidden;
+    if (showing) {
+      byId('previewTitle').textContent = title.value.trim();
+      byId('previewTags').textContent = readTags().map(tag => '#' + tag).join('　');
+      byId('previewBody').innerHTML = editor.innerHTML;
+    }
+    preview.hidden = !showing;
+    editor.hidden = toolbar.hidden = showing;
+    event.currentTarget.textContent = showing ? '继续编辑' : '预览';
+    event.currentTarget.setAttribute('aria-pressed', String(showing));
+  };
+
+  byId('download').onclick = () => {
+    const articleTitle = title.value.trim();
+    if (!articleTitle || (!editor.textContent.trim() && !editor.querySelector('img'))) {
+      status.textContent = '请先填写标题和正文。';
+      return;
+    }
+
+    const now = new Date();
+    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map(part => String(part).padStart(2, '0')).join('-');
+    const slug = articleTitle.replace(/[^\p{L}\p{N}-]+/gu, '-')
+      .replace(/^-+|-+$/g, '') || 'article';
+    const heading = document.createElement('h1');
+    heading.textContent = articleTitle;
+
+    const frontMatter = [
+      '---',
+      'layout: default',
+      'title: ' + JSON.stringify(articleTitle),
+      'tags: ' + JSON.stringify(readTags()),
+      '---',
+      ''
+    ].join('\n');
+
+    // 在 Jekyll 渲染时保留用户正文里输入的 Liquid 定界符。
+    const body = editor.innerHTML.replaceAll('{', '&#123;');
+    const html = frontMatter + heading.outerHTML.replaceAll('{', '&#123;') + '\n' + body + '\n';
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = date + '-' + slug + '.html';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = '已发起下载。把导出的文件放进仓库的 _posts 目录即可发布。';
+  };
+</script>
+</body>
+</html>
