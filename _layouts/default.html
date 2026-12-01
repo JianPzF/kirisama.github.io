@@ -43,6 +43,7 @@
     .widget p { font-size: .92rem; line-height: 1.75; margin: 0 0 10px; }
     .widget button { border: 1px solid #c9bcdf; border-radius: 9px; background: #f1ebfa;
       color: #4d3677; padding: 7px 12px; cursor: pointer; font: inherit; font-size: .85rem; }
+    #blog-clock { display: block; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     .widget audio { width: 100%; display: block; }
     .hint { font-size: .78rem !important; color: #665d75; margin: 9px 0 0 !important; }
     .foot { text-align: center; color: white; text-shadow: 0 1px 5px #302442; padding: 10px 15px 30px; font-size: .85rem; }
@@ -80,6 +81,11 @@
       {{ content }}
     </main>
     <aside class="sidebar" aria-label="博客小组件">
+      <section class="glass widget" aria-labelledby="blog-clock-heading">
+        <h2 id="blog-clock-heading">本地时间</h2>
+        <time id="blog-clock">--:--:--</time>
+        <span id="blog-clock-date"></span>
+      </section>
       <section class="glass widget">
         <h2>✦ 今日语录</h2>
         <p id="quote" aria-live="polite">把今天的思绪留给明天的自己。</p>
@@ -104,6 +110,24 @@
   </div>
   <footer class="foot">{{ site.title | escape }} · {{ site.time | date: '%Y' }}</footer>
   <script>
+    (() => {
+      const clock = document.getElementById('blog-clock');
+      const date = document.getElementById('blog-clock-date');
+      const formatTime = new Intl.DateTimeFormat('zh-CN', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+      });
+      const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full' });
+      function updateClock() {
+        const now = new Date();
+        const time = formatTime.format(now);
+        clock.textContent = time;
+        clock.dateTime = time;
+        date.textContent = formatDate.format(now);
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+    })();
+
     const quotes = [
       '把今天的思绪留给明天的自己。',
       '远方不只是地理上的距离，也是思想的边界。',
