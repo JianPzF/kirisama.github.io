@@ -107,6 +107,7 @@
       <button type="button" id="download">导出 Jekyll 文章</button>
     </div>
     <output id="status" role="status"></output>
+    <p id="commitHelp" hidden><a id="commitLink" target="_blank" rel="noopener">打开原文件，提交修改</a></p>
   </section>
 </main>
 
@@ -117,7 +118,9 @@
   const tags = byId('tags');
   const toolbar = byId('toolbar');
   const status = byId('status');
-  const draftKey = 'kirisama-blog-draft-v1';
+  const postParam = new URLSearchParams(location.search).get('post');
+  const draftKey = 'kirisama-blog-draft-v1' + (postParam ? ':' + postParam : '');
+  let original = null;
   let savedRange = null;
 
   function rememberSelection() {
@@ -264,18 +267,92 @@
   });
   editor.addEventListener('drop', event => event.preventDefault());
 
-  try {
+  function restoreDraft() {
     const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
     if (draft) {
       title.value = draft.title ?? '';
       tags.value = draft.tags ?? '';
       editor.innerHTML = draft.body ?? '';
     }
-  } catch {
-    status.textContent = '读取草稿失败。';
   }
 
-  byId('save').onclick = () => {
+  function importBody(article, url) {
+    const allowed = new Set('P DIV BR H1 H2 H3 H4 H5 H6 BLOCKQUOTE PRE CODE UL OL LI HR TABLE THEAD TBODY TR TH TD A IMG SPAN FONT B STRONG I EM U S DEL FIGURE FIGCAPTION SUP SUB'.split(' '));
+    for (const element of article.querySelectorAll('*')) {
+      if (!allowed.has(element.tagName)) {
+        element.remove();
+        continue;
+      }
+      for (const attribute of [...element.attributes]) {
+        if (!['href', 'src', 'alt', 'title', 'style', 'color', 'size', 'colspan', 'rowspan', 'data-editor-export'].includes(attribute.name)) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+      for (const name of ['href', 'src']) {
+        const value = element.getAttribute(name);
+        if (!value) continue;
+        if (name === 'src' && /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(value)) continue;
+        const resolved = new URL(value, url);
+        if (['https:', 'http:'].includes(resolved.protocol)) {
+          element.setAttribute(name, resolved.href);
+        } else {
+          element.removeAttribute(name);
+        }
+      }
+      const style = element.style;
+      const { color, fontSize, textIndent, fontWeight, fontStyle, textDecoration, textAlign } = style;
+      element.removeAttribute('style');
+      Object.assign(style, { color, fontSize, textIndent, fontWeight, fontStyle, textDecoration, textAlign });
+      if (element.tagName === 'IMG') Object.assign(style, { maxWidth: '100%', height: 'auto', display: 'block', margin: '12px auto' });
+    }
+    const wrapper = article.querySelector(':scope > [data-editor-export]');
+    if (wrapper) wrapper.replaceWith(...wrapper.childNodes);
+    if (article.firstElementChild?.tagName === 'H1' &&
+        article.firstElementChild.textContent.trim() === article.dataset.title) {
+      article.firstElementChild.remove();
+    }
+    return article.innerHTML;
+  }
+
+  async function initialize() {
+    if (!postParam) {
+      restoreDraft();
+      return;
+    }
+    status.textContent = '正在载入已发布的文章…';
+    const url = new URL(postParam, location.href);
+    const siteRoot = new URL('./', location.href);
+    if (url.origin !== location.origin || !url.pathname.startsWith(siteRoot.pathname)) {
+      throw new Error('Invalid post URL');
+    }
+    const response = await fetch(url, { cache: 'no-cache', mode: 'same-origin' });
+    if (!response.ok) throw new Error('Post not found');
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const article = page.getElementById('published-post');
+    if (!article || !/^_posts\/.+\.(md|markdown|html)$/.test(article.dataset.path)) {
+      throw new Error('Missing post metadata');
+    }
+    const { path, date, permalink } = article.dataset;
+    const body = importBody(article, response.url);
+    tags.value = JSON.parse(article.dataset.tags).join('，');
+    title.value = article.dataset.title;
+    editor.innerHTML = body;
+    original = { path, date, permalink };
+    restoreDraft();
+    byId('download').textContent = '下载修改稿';
+    byId('commitLink').href = 'https://github.com/JianPzF/kirisama.github.io/edit/main/' +
+      path.split('/').map(encodeURIComponent).join('/');
+    byId('commitHelp').hidden = false;
+    status.textContent = '已载入原文。修改后可下载同名稿件，替换 GitHub 上的原文件。';
+  }
+
+  const ready = initialize().catch(() => {
+    status.textContent = postParam ? '文章载入失败。请从已发布文章的「修改文章」入口重试。' : '读取草稿失败。';
+  });
+
+  byId('save').onclick = async () => {
+    await ready;
+    if (postParam && !original) return;
     try {
       localStorage.setItem(draftKey, JSON.stringify({
         title: title.value,
@@ -302,7 +379,9 @@
     event.currentTarget.setAttribute('aria-pressed', String(showing));
   };
 
-  byId('download').onclick = () => {
+  byId('download').onclick = async () => {
+    await ready;
+    if (postParam && !original) return;
     const articleTitle = title.value.trim();
     if (!articleTitle || (!editor.textContent.trim() && !editor.querySelector('img'))) {
       status.textContent = '请先填写标题和正文。';
@@ -322,22 +401,30 @@
       'layout: default',
       'title: ' + JSON.stringify(articleTitle),
       'tags: ' + JSON.stringify(readTags()),
+      ...(original ? [
+        'date: ' + JSON.stringify(original.date),
+        'permalink: ' + JSON.stringify(original.permalink),
+        'last_modified_at: ' + JSON.stringify(new Date().toISOString())
+      ] : []),
       '---',
       ''
     ].join('\n');
 
     // 在 Jekyll 渲染时保留用户正文里输入的 Liquid 定界符。
     const body = editor.innerHTML.replaceAll('{', '&#123;');
-    const html = frontMatter + heading.outerHTML.replaceAll('{', '&#123;') + '\n' + body + '\n';
+    const article = heading.outerHTML.replaceAll('{', '&#123;') + '\n' + body;
+    const html = frontMatter + (original && !original.path.endsWith('.html')
+      ? '<div markdown="0" data-editor-export="">\n' + article + '\n</div>'
+      : article) + '\n';
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = date + '-' + slug + '.html';
+    link.download = original ? original.path.split('/').pop() : date + '-' + slug + '.html';
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status.textContent = '已发起下载。把导出的文件放进仓库的 _posts 目录即可发布。';
+    status.textContent = original ? '已发起下载。用修改稿替换 GitHub 上的原文件并提交。' : '已发起下载。把导出的文件放进仓库的 _posts 目录即可发布。';
   };
 </script>
 </body>

@@ -78,15 +78,19 @@
   </section>
   <div class="shell">
     <main class="glass content-card" aria-label="文章内容">
-      {{ content }}
       {% if page.collection == 'posts' %}
-  <p>
-    <a class="edit-post"
-       href="https://github.com/JianPzF/kirisama.github.io/edit/main/{{ page.path | uri_escape }}">
-      ✎ 修改文章
-    </a>
-  </p>
-{% endif %}
+        <article id="published-post"
+                 data-title="{{ page.title | escape }}"
+                 data-tags="{{ page.tags | jsonify | escape }}"
+                 data-path="{{ page.path | escape }}"
+                 data-date="{{ page.date | date_to_xmlschema | escape }}"
+                 data-permalink="{{ page.url | escape }}">
+          {{ content }}
+        </article>
+        <p><a class="edit-post" href="{{ '/blog-editor.html' | relative_url }}?post={{ page.url | relative_url | url_encode }}">✎ 修改文章</a></p>
+      {% else %}
+        {{ content }}
+      {% endif %}
     </main>
     <aside class="sidebar" aria-label="博客小组件">
       <section class="glass widget" aria-labelledby="blog-clock-heading">
